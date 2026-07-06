@@ -55,10 +55,10 @@ class MascotWidget:
         self.skin_menu = tk.Menu(self.menu, tearoff=0, **menu_style)
         
         # Updated to match your exact asset prefixes
-        self.skin_menu.add_command(label="Cyber Bot", command=lambda: self.change_skin("cyber"))
-        self.skin_menu.add_command(label="God of War Bot", command=lambda: self.change_skin("gow"))
-        self.skin_menu.add_command(label="Minimal Bot", command=lambda: self.change_skin("minimal"))
-        self.skin_menu.add_command(label="Pirate Bot", command=lambda: self.change_skin("pirate"))
+        self.skin_menu.add_command(label="Cyber", command=lambda: self.change_skin("cyber"))
+        self.skin_menu.add_command(label="Kratos", command=lambda: self.change_skin("gow"))
+        self.skin_menu.add_command(label="Minimal", command=lambda: self.change_skin("minimal"))
+        self.skin_menu.add_command(label="Pirate", command=lambda: self.change_skin("pirate"))
         
         self.menu.add_cascade(label="Change Skin", menu=self.skin_menu)
         self.menu.add_separator()

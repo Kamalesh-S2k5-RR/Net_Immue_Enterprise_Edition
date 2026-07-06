@@ -1,0 +1,4 @@
+pyperclip 
+psutil 
+time
+gorq

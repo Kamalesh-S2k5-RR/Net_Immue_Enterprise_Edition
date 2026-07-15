@@ -2,7 +2,7 @@ import tkinter as tk
 from PIL import Image, ImageTk
 import json
 import os
-import pywinstyles
+# import pywinstyles
 import keyboard
 from tkinterdnd2 import TkinterDnD, DND_FILES # Correctly importing the DND classes
 
@@ -10,17 +10,15 @@ CONFIG_FILE = "config.json"
 
 class MascotWidget:
     def __init__(self):
-       # ─── MODIFIED FOUNDATION ──────────────────────────────────────────
+        # ─── MODIFIED FOUNDATION ──────────────────────────────────────────
         self.root = TkinterDnD.Tk()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
 
-        # Set the background to black
-        self.transparent_color = 'black'
+        # THE V1 SECRET: Use #000001 instead of 'black' to prevent hole-punching
+        self.transparent_color = "#000001"
         self.root.config(bg=self.transparent_color)
-
-        # Use your V1 secret weapon for true Windows alpha transparency
-        pywinstyles.set_opacity(self.root, color=self.transparent_color)
+        self.root.wm_attributes("-transparentcolor", self.transparent_color)
         
         # 1. LOAD SAVED SKIN OR DEFAULT TO MINIMAL
         self.current_skin = self.load_saved_skin()
@@ -29,7 +27,6 @@ class MascotWidget:
         self.label.pack()
         
         self.update_skin_display()
-        
         # ─── ADDED DRAG AND DROP TARGET REGISTRATION ──────────────────────
         # This registers the label as a file drop zone and binds the drop event
         self.label.drop_target_register(DND_FILES)
@@ -112,10 +109,10 @@ class MascotWidget:
         
         if not os.path.exists(image_path):
             image_path = f"assets/minimal_{status_suffix}.png"
-            
+
         if os.path.exists(image_path):
             raw_image = Image.open(image_path)
-            resized_image = raw_image.resize((100, 100), Image.Resampling.LANCZOS)
+            resized_image = raw_image.resize((100, 100))
             
             # FIX: We put this line back!
             self.bot_image = ImageTk.PhotoImage(resized_image)
@@ -148,7 +145,7 @@ class MascotWidget:
             image_path = "assets/minimal_idle.png" 
             
         raw_image = Image.open(image_path)
-        resized_image = raw_image.resize((100, 100), Image.Resampling.LANCZOS)
+        resized_image = raw_image.resize((100, 100))
         
         # FIX: We put this line back here too!
         self.bot_image = ImageTk.PhotoImage(resized_image)

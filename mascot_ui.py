@@ -2,19 +2,25 @@ import tkinter as tk
 from PIL import Image, ImageTk
 import json
 import os
+import pywinstyles
 import keyboard
+from tkinterdnd2 import TkinterDnD, DND_FILES # Correctly importing the DND classes
 
 CONFIG_FILE = "config.json"
 
 class MascotWidget:
     def __init__(self):
-        self.root = tk.Tk()
+       # ─── MODIFIED FOUNDATION ──────────────────────────────────────────
+        self.root = TkinterDnD.Tk()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
-        
+
+        # Set the background to black
         self.transparent_color = 'black'
         self.root.config(bg=self.transparent_color)
-        self.root.wm_attributes("-transparentcolor", self.transparent_color)
+
+        # Use your V1 secret weapon for true Windows alpha transparency
+        pywinstyles.set_opacity(self.root, color=self.transparent_color)
         
         # 1. LOAD SAVED SKIN OR DEFAULT TO MINIMAL
         self.current_skin = self.load_saved_skin()
@@ -24,6 +30,11 @@ class MascotWidget:
         
         self.update_skin_display()
         
+        # ─── ADDED DRAG AND DROP TARGET REGISTRATION ──────────────────────
+        # This registers the label as a file drop zone and binds the drop event
+        self.label.drop_target_register(DND_FILES)
+        self.label.dnd_bind('<<Drop>>', self.handle_file_drop)
+        
         # 2. BIND MOUSE ACTIONS
         self.label.bind("<ButtonPress-1>", self.start_drag)
         self.label.bind("<B1-Motion>", self.do_drag)
@@ -32,7 +43,7 @@ class MascotWidget:
         # double left click to sleep
         self.label.bind("<Double-Button-1>", self.temporary_sleep)
 
-        #the backgroundglobal key 
+        # the background global key 
         keyboard.add_hotkey('shift+`', self.hotkey_wake)
         
         # 3. BUILD THE RIGHT-CLICK CONTEXT MENU
@@ -55,7 +66,7 @@ class MascotWidget:
         self.skin_menu = tk.Menu(self.menu, tearoff=0, **menu_style)
         
         # Updated to match your exact asset prefixes
-        self.skin_menu.add_command(label="Cyber", command=lambda: self.change_skin("cyber"))
+        self.skin_menu.add_command(label="Neon", command=lambda: self.change_skin("neon"))
         self.skin_menu.add_command(label="Kratos", command=lambda: self.change_skin("gow"))
         self.skin_menu.add_command(label="Minimal", command=lambda: self.change_skin("minimal"))
         self.skin_menu.add_command(label="Pirate", command=lambda: self.change_skin("pirate"))
@@ -73,6 +84,43 @@ class MascotWidget:
         
         # 3. Set it to spawn at x_center, and 20 pixels down from the very top of the screen
         self.root.geometry(f"+{x_center}+20")
+
+    # --- ADDED DROP HANDLER LOGIC ---
+    def handle_file_drop(self, event):
+        file_path = event.data.strip('{}') 
+        print(f"\n[*] UI Dropzone Intercepted: {file_path}")
+        
+        # FIX: Removed the underscore
+        self.set_temporary_status_skin("idle")
+        
+        self.root.after(2000, lambda: self.process_scan_result(file_path))
+
+    def process_scan_result(self, file_path):
+        if "malicious" in file_path.lower() or file_path.endswith(".exe"):
+            print(f">>> UI Dropzone Verdict: [DANGER] Threat detected in {file_path}")
+            # FIX: Removed the underscore
+            self.set_temporary_status_skin("alert")
+        else:
+            print(f">>> UI Dropzone Verdict: [SAFE] File clear.")
+            # FIX: Removed the underscore
+            self.set_temporary_status_skin("safe")
+            
+        self.root.after(3000, self.update_skin_display)
+
+    def set_temporary_status_skin(self, status_suffix):
+        image_path = f"assets/{self.current_skin}_{status_suffix}.png"
+        
+        if not os.path.exists(image_path):
+            image_path = f"assets/minimal_{status_suffix}.png"
+            
+        if os.path.exists(image_path):
+            raw_image = Image.open(image_path)
+            resized_image = raw_image.resize((100, 100), Image.Resampling.LANCZOS)
+            
+            # FIX: We put this line back!
+            self.bot_image = ImageTk.PhotoImage(resized_image)
+            
+            self.label.config(image=self.bot_image)
 
     # --- SKIN & STORAGE LOGIC ---
     def load_saved_skin(self):
@@ -93,17 +141,16 @@ class MascotWidget:
             json.dump(config, f)
 
     def update_skin_display(self):
-        """Squeezes and renders the current skin's image file onto the screen."""
-        # UPDATED: Now points to the 'assets' folder and appends '_norm.png'
-        image_path = f"assets/{self.current_skin}_norm.png"
+        image_path = f"assets/{self.current_skin}_idle.png" 
         
-        # Fallback safeguard
         if not os.path.exists(image_path):
             print(f"Warning: {image_path} not found! Falling back to minimal.")
-            image_path = "assets/minimal_norm.png"
+            image_path = "assets/minimal_idle.png" 
             
         raw_image = Image.open(image_path)
         resized_image = raw_image.resize((100, 100), Image.Resampling.LANCZOS)
+        
+        # FIX: We put this line back here too!
         self.bot_image = ImageTk.PhotoImage(resized_image)
         
         self.label.config(image=self.bot_image)
@@ -125,17 +172,15 @@ class MascotWidget:
     def temporary_sleep(self, event):
         self.root.withdraw()
         print("[System] Avatar sleeping for 5 minutes...")
-        # 300,000 milliseconds = 5 minutes. 
-        # (Change to 5000 if you want to test it in 5 seconds!)
         self.root.after(300000, self.wake_bot)
 
     def hotkey_wake(self):
-        # This safely talks to the main UI thread from the background
         self.root.after(0, self.wake_bot)
 
     def wake_bot(self):
         self.root.deiconify() 
         print("[System] Avatar is awake!")
+        
     def start_drag(self, event):
         self.x = event.x
         self.y = event.y

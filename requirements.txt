@@ -2,3 +2,6 @@ pyperclip
 psutil 
 time
 gorq
+keyboard
+plyer
+time

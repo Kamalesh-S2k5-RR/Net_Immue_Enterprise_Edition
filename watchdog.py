@@ -6,9 +6,9 @@ import threading
 from mascot_ui import MascotWidget
 
 def scan_system():
-    print("====================================")
-    print(" [*] Net Immune Watchdog Active & AI Connected")
-    print("====================================")
+    print("+-"*25)
+    print("+ [*] Net Immune Watchdog Active & AI Connected +")
+    print("+-"*25)
     
     last_clipboard_text = ""
     

@@ -36,7 +36,7 @@ def analyze_intent(captured_text):
     
     except Exception as e:
         return f"[ERROR] AI bridge failed..: {e}"
-    
+"""  
     # 6. ------------------------Manual test zone------------------------
 if __name__ == "__main__":
     # test 1 safe
@@ -48,3 +48,4 @@ if __name__ == "__main__":
     # test 2 malware
     malicious_text = "import os, os.sys('del C :\\windows\\system31')"
     print("test 2 (malware): ", analyze_intent(malicious_text))
+"""

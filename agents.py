@@ -5,6 +5,12 @@ import time
 from plyer import notification
 from ai_bridge import analyze_intent 
 import psutil    # <--------  Agent 2 
+import time
+# We bring back pygetwindow from your V1 architecture to track the screen!
+try:
+    import pygetwindow as gw
+except ImportError:
+    gw = None
 
 class ClipboardScanner:
     def __init__(self):
@@ -69,60 +75,93 @@ class ClipboardScanner:
         except Exception as e:
             print(f"[X] Notification or AI Error: {e}")
 
-class AppUsageMoniter:
+class AppUsageMonitor:
     def __init__(self):
-        #base line it is the safe app anything this app will moniterd.
-        self.preloaded_safe_apps = [
-            "explorer.exe", "chrome.exe", "Winword.exe", "excel.exe",
-            "powershell.exe", "cmd.exe", "python.exe", "code.exe", "gtihub.exe", 
-            "brave.exe", "vscode.exe"
-        ]
+        # Tell the terminal if we successfully booted or if the library is missing
+        if not gw:
+            print("\n[X] App Monitor Error: 'pygetwindow' is missing!")
+            print("    -> Fix: Open terminal and run: pip install pygetwindow")
+        else:
+            print("[*] Display Monitor Initialized. Watching for unauthorized windows...")
 
-        #memory storage to track the running application
-        self.tracked_apps ={}
+        # --- CLEAN CODE: Load safe apps from config.json ---
+        self.preloaded_safe_apps = []
+        try:
+            with open("config.json", "r") as file:
+                config_data = json.load(file)
+                # Grab the list, convert all to lowercase just to be safe
+                raw_apps = config_data.get("safe_apps", [])
+                self.preloaded_safe_apps = [app.lower() for app in raw_apps]
+                print(f"[*] Loaded {len(self.preloaded_safe_apps)} safe apps from config.json")
+                
+        except (FileNotFoundError, json.JSONDecodeError):
+            print("[!] config.json missing or corrupted. Using emergency fallback list.")
+            self.preloaded_safe_apps = [
+                "chrome", "brave", "edge", "word", "excel", 
+                "visual studio code", "net immune", "explorer", "program manager"
+            ]
+        
+        # Memory to track unauthorized windows: {"Title": {"count": X, "duration": Y}}
+        self.tracked_apps = {}
+        
+        # State machine to remember what we were just looking at
+        self.current_window = ""
+        self.current_window_start_time = 0
 
-    def audit_running_apps(self):
-        """ scanns active win process adn flags the unauthorized s\w trackingusage details"""
-        current_running_exes = set()
+    def audit_active_window(self):
+        """Scans the active foreground window. Flags and tracks time for unauthorized apps."""
+        if not gw:
+            return # Skip if the pygetwindow library isn't available
 
         try:
-            # grabs all active apocesses currently in the RAM
-            for proc in psutil.process_iter(['name']):
-                try: 
-                    exe_name = proc.info['name'].lower()
-                    if exe_name:
-                        current_running_exes.add(exe_name)
-
-                except(psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                    continue
-            # analyze the process against our safety baseline
-            for exe in current_running_exes:
-                if exe not in self.preloaded_safe_apps:
-
-                #if brand new excution  we havenot seen yet
-                    if exe not in self.tracked_apps:
-                        self.tracked_apps[exe] = {
-                        "start_time": time.time(),
-                        "count": 1
-                    }
-                    print(f"\n 🚨[App Monitor] ALERT : Unauthorized application dedected running --> {exe}")
+            # 1. Grab exactly what the user is currently looking at
+            raw_title = gw.getActiveWindowTitle()
             
-            #check for apps that were closed so we can calculate their activity dueration
-            closed_apps = []
-            for tracked_exe, data in self.tracked_apps.items():
-                if tracked_exe not in current_running_exes:
-                    # application has stoped runnning ! calculate the time spent inside it
-                    duration = round(time.time() - data["start_time"], 2)
-                    print(f"\n📊 [App Monitor] LOG: {self.tracked_apps} closed. Run Count: {data["count"]} | Active Duration :{duration} seconds.")
-                    closed_apps.append(tracked_exe)
+            if not raw_title:
+                return # Skip if clicking the desktop or an empty taskbar
+                
+            active_title = raw_title.strip()
             
-            #remove closed apps from the active tracking memory
-            for exe in closed_apps:
-                del self.tracked_apps[exe]
-
+            # 2. Did the screen change? Did the user click a new app?
+            if active_title != self.current_window:
+                
+                # --- A. HANDLE THE OLD WINDOW CLOSING/LOSING FOCUS ---
+                if self.current_window in self.tracked_apps:
+                    # Calculate exactly how many seconds they spent looking at it
+                    time_spent = round(time.time() - self.current_window_start_time, 2)
+                    self.tracked_apps[self.current_window]["duration"] += time_spent
+                    
+                    stats = self.tracked_apps[self.current_window]
+                    print(f"\n📊 [Admin Alert] Unauthorized App Focus Lost:")
+                    print(f"    -> App: {self.current_window}")
+                    print(f"    -> Opened: {stats['count']} times")
+                    print(f"    -> Total Time Used: {round(stats['duration'], 2)} seconds")
+                
+                # --- B. HANDLE THE NEW WINDOW OPENING/GAINING FOCUS ---
+                is_safe = False
+                lower_title = active_title.lower()
+                
+                # Check if the new window matches our safe list
+                for safe_app in self.preloaded_safe_apps:
+                    if safe_app in lower_title:
+                        is_safe = True
+                        break
+                        
+                if not is_safe:
+                    # If this is the FIRST time they opened this unauthorized app
+                    if active_title not in self.tracked_apps:
+                        self.tracked_apps[active_title] = {"count": 0, "duration": 0.0}
+                        print(f"\n🚨 [App Monitor] ALERT: Unauthorized window active -> {active_title}")
+                        
+                    # Increment the open count and start the stopwatch
+                    self.tracked_apps[active_title]["count"] += 1
+                    self.current_window_start_time = time.time()
+                
+                # Update our state machine so we know what is currently on screen
+                self.current_window = active_title
+                
         except Exception as e:
-            print(f"[X] App Moniter Error:{e}")
-
+            print(f"[X] Display Monitor Error: {e}")
 
 
 
@@ -130,15 +169,18 @@ class AppUsageMoniter:
 # THE ENGINE (This keeps the terminal alive)
 # ==========================================
 if __name__ == "__main__":
+    # Initialize the agents
     clipboard_agent = ClipboardScanner()
-    app_agent = AppUsageMoniter()
-
+    app_agent = AppUsageMonitor()
+    
     try:
         while True:
             clipboard_agent.check_passive_copy()
-
-            app_agent.audit_running_apps()
-
+            
+            # Watch the active screen!
+            app_agent.audit_active_window()
+            
             time.sleep(1)
+            
     except KeyboardInterrupt:
-        print("\n[!] Exiting Net Immune Agents......")
+        print("\n[!] Exiting Net Immune Agents...")

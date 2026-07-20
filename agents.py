@@ -6,6 +6,9 @@ from plyer import notification
 from ai_bridge import analyze_intent 
 import psutil    # <--------  Agent 2 
 import time
+import os
+import json
+
 # We bring back pygetwindow from your V1 architecture to track the screen!
 try:
     import pygetwindow as gw
@@ -84,22 +87,12 @@ class AppUsageMonitor:
         else:
             print("[*] Display Monitor Initialized. Watching for unauthorized windows...")
 
-        # --- CLEAN CODE: Load safe apps from config.json ---
-        self.preloaded_safe_apps = []
-        try:
-            with open("config.json", "r") as file:
-                config_data = json.load(file)
-                # Grab the list, convert all to lowercase just to be safe
-                raw_apps = config_data.get("safe_apps", [])
-                self.preloaded_safe_apps = [app.lower() for app in raw_apps]
-                print(f"[*] Loaded {len(self.preloaded_safe_apps)} safe apps from config.json")
-                
-        except (FileNotFoundError, json.JSONDecodeError):
-            print("[!] config.json missing or corrupted. Using emergency fallback list.")
-            self.preloaded_safe_apps = [
-                "chrome", "brave", "edge", "word", "excel", 
-                "visual studio code", "net immune", "explorer", "program manager"
-            ]
+        # --- CLEAN CODE: Directly load safe apps from config.json ---
+        with open("safe_apps.json", "r") as file:
+            config_data = json.load(file)
+            # Grab the list and convert all to lowercase
+            self.preloaded_safe_apps = [app.lower() for app in config_data.get("safe_apps", [])]
+            print(f"[*] Loaded {len(self.preloaded_safe_apps)} safe apps from safe_apps.json")
         
         # Memory to track unauthorized windows: {"Title": {"count": X, "duration": Y}}
         self.tracked_apps = {}

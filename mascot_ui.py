@@ -6,7 +6,7 @@ import os
 import keyboard
 from tkinterdnd2 import TkinterDnD, DND_FILES # Correctly importing the DND classes
 
-CONFIG_FILE = "config.json"
+CONFIG_FILE = "skins.json"
 
 class MascotWidget:
     def __init__(self):

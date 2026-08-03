@@ -19,3 +19,204 @@ def scan_entire_usb_tree(usb_path):
 
 
     **** this is the code looks for the tree to scanns the agent ****
+
+*******************************************************************************************************************************************************************************
+     
+     
+
+@@@@@ MAIN USB CLASS @@@@
+
+import os
+import psutil
+import time
+import threading
+from plyer import notification
+
+# We reuse your existing import from ai_bridge
+from ai_bridge import analyze_intent 
+
+class USBScanner:
+    def __init__(self):
+        # High-risk file extensions to extract during deep traversal
+        self.risk_extensions = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr']
+        
+        # Track currently mounted drives (e.g., ['C:\\', 'D:\\'])
+        self.known_drives = set(self._get_current_drives())
+        
+        # In-memory storage for currently quarantined files on a drive
+        # Format: { "E:\\": [ ("E:\\folder\\miner.bat", "E:\\folder\\miner.bat.quarantine") ] }
+        self.quarantined_drives = {}
+        
+        print("[*] USB Scanner Initialized. Monitoring for removable drives...")
+
+    def _get_current_drives(self):
+        """Helper to fetch all active drive letters on Windows."""
+        drives = []
+        try:
+            for part in psutil.disk_partitions(all=False):
+                drives.append(part.mountpoint)
+        except Exception:
+            pass
+        return drives
+
+    def audit_usb_mounts(self):
+        """Monitors for newly plugged-in USB or mobile storage devices."""
+        current_drives = set(self._get_current_drives())
+        
+        # Check if a new drive letter appeared
+        new_drives = current_drives - self.known_drives
+        
+        for drive in new_drives:
+            print(f"\n🔌 [USB Scanner] New storage device detected at mount point -> {drive}")
+            # Run the deep scan in a separate background thread so the PC doesn't freeze
+            threading.Thread(target=self.inspect_drive, args=(drive,), daemon=True).start()
+            
+        # Update known drive state
+        self.known_drives = current_drives
+
+    def inspect_drive(self, drive_path):
+        """Recursively scans every subfolder on the USB drive."""
+        print(f"🔍 [USB Scanner] Initiating deep recursive traversal on {drive_path}...")
+        
+        suspicious_manifest = []
+        full_file_map = [] # Holds absolute paths for quarantine actions
+        
+        try:
+            # 1. Layer 1: os.walk digs into deep nested folders automatically
+            for root, dirs, files in os.walk(drive_path):
+                for file in files:
+                    full_path = os.path.join(root, file)
+                    ext = os.path.splitext(file)[1].lower()
+                    
+                    # 2. Layer 2: Filter high-risk execution files and autoruns
+                    if ext in self.risk_extensions or 'autorun' in file.lower():
+                        relative_path = os.path.relpath(full_path, drive_path)
+                        suspicious_manifest.append(relative_path)
+                        full_file_map.append(full_path)
+
+            # If no high-risk files exist anywhere on the drive
+            if not suspicious_manifest:
+                print(f"🟢 [USB Scanner] {drive_path} is CLEAN. No executable threats found.")
+                notification.notify(
+                    title="Net Immune: USB Safe",
+                    message=f"Drive {drive_path} scanned and verified secure.",
+                    app_name="Net Immune",
+                    timeout=4
+                )
+                return
+
+            # 3. Layer 3: Send file manifest map to Llama-3 via AI Bridge
+            print(f"🧠 [USB Scanner] Handing {len(suspicious_manifest)} flagged items to Llama-3...")
+            
+            prompt = f"""
+            Analyze this USB storage file manifest for malware, autorun scripts, or hidden payload drop vectors:
+            
+            File Tree Manifest:
+            {suspicious_manifest}
+            
+            Determine if this drive is Safe or Suspicious.
+            If suspicious, start your response with "ACTION: QUARANTINE" followed by an XAI explanation.
+            Otherwise, start with "ACTION: SAFE" followed by an explanation.
+            """
+            
+            ai_verdict = analyze_intent(prompt)
+            
+            if "ACTION: QUARANTINE" in ai_verdict.upper():
+                print(f"\n🚨 [USB Scanner] THREAT DETECTED ON {drive_path}!")
+                print(f"   -> AI XAI Explanation: {ai_verdict}")
+                
+                # Execute Quarantine Action
+                self.quarantine_drive(drive_path, full_file_map, ai_verdict)
+            else:
+                print(f"🟢 [USB Scanner] {drive_path} verified safe by AI.")
+
+        except Exception as e:
+            print(f"[X] USB Scan Error: {e}")
+
+    def quarantine_drive(self, drive_path, high_risk_files, ai_explanation):
+        """Locks down the drive by neutralizing file extensions."""
+        quarantined_records = []
+        
+        for file_path in high_risk_files:
+            try:
+                quarantined_path = file_path + ".quarantine"
+                # Rename the file so Windows cannot execute it
+                os.rename(file_path, quarantined_path)
+                quarantined_records.append((file_path, quarantined_path))
+            except Exception as e:
+                print(f"[X] Failed to quarantine {file_path}: {e}")
+
+        # Store in memory for manual user override
+        self.quarantined_drives[drive_path] = quarantined_records
+
+        # Trigger desktop alert
+        notification.notify(
+            title="⚠️ Net Immune: USB Quarantined!",
+            message=f"Threat detected on {drive_path}. Executables neutralized. Check console for Revoke/Override.",
+            app_name="Net Immune",
+            timeout=8
+        )
+        
+        print(f"\n🔒 [QUARANTINE ACTIVE] {len(quarantined_records)} files neutralized on {drive_path}.")
+        print("    -> Type 'revoke' in terminal to stay safe, or 'go_on' to override at your own risk.")
+
+    def resolve_quarantine(self, drive_path, action):
+        """User Decision Handler: Revoke vs Go On."""
+        if drive_path not in self.quarantined_drives:
+            print("[!] No active quarantine found for this drive.")
+            return
+
+        records = self.quarantined_drives[drive_path]
+
+        if action == "revoke":
+            # Clean Option: Delete neutralized files or leave them locked
+            print(f"🛡️ [USB Scanner] Revoking drive access. Removing threats from {drive_path}...")
+            for original, locked in records:
+                try:
+                    if os.path.exists(locked):
+                        os.remove(locked) # Delete the neutralized payload
+                except Exception as e:
+                    print(f"[X] Error removing threat: {e}")
+                    
+            del self.quarantined_drives[drive_path]
+            print(f"✅ [USB Scanner] Drive {drive_path} cleaned and safe.")
+
+        elif action == "go_on":
+            # Risk Override Option: Restore original file extensions
+            print(f"⚠️ [USB Scanner] OVERRIDE ACCEPTED. Restoring files on {drive_path}...")
+            for original, locked in records:
+                try:
+                    if os.path.exists(locked):
+                        os.rename(locked, original) # Restore original extension
+                except Exception as e:
+                    print(f"[X] Error restoring file: {e}")
+                    
+            del self.quarantined_drives[drive_path]
+            print(f"🔓 [USB Scanner] Drive {drive_path} unlocked by user request.")
+
+        ----------------------------------------------------------------------------------------------------------------------------------------------
+
+        ###### BOTTEM LINE OF THE CLASS TO RUN THE CLASSES #####
+
+if __name__ == "__main__":
+    # Initialize all active security agents
+    clipboard_agent = ClipboardScanner()
+    app_agent = AppUsageMonitor()
+    web_agent = WebMonitor()
+    usb_agent = USBScanner()
+    
+    print("\n🚀 Net Immune Enterprise Agents Active & Watching System...\n")
+    
+    try:
+        while True:
+            clipboard_agent.check_passive_copy()
+            app_agent.audit_active_window()
+            web_agent.audit_web_traffic()
+            usb_agent.audit_usb_mounts()
+            
+            time.sleep(1)
+            
+    except KeyboardInterrupt:
+        print("\n[!] Exiting Net Immune Agents...")
+
+___________________________________________________________________________________________________________________________________________________________________

@@ -158,7 +158,21 @@ class AppUsageMonitor:
         except Exception as e:
             print(f"[X] Display Monitor Error: {e}")
 
+class USBScanner:
+    def __init__(self):
+        # 1. High risk file extinctions 
+        self.risk_ext = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr']
 
+        # 2. track currently mounted ddrivers 
+        self.known_drives = set(self._get_current_drivers())
+
+        # in memory storage for currentlu quarantined files on a drive 
+        # format of the quarantine is [ ("E:\\folder\\miner.bat", "E:\\folder\\miner.bat.quarantine") ]
+        self.quarantined_drivers = {}
+
+        print("[*] USB Scanner Initilized. monitering for removable drivers...")
+
+        
 
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)

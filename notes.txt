@@ -1,0 +1,21 @@
+import os
+
+def scan_entire_usb_tree(usb_path):
+    suspicious_manifest = []
+    
+    # 1. os.walk recursively digs through EVERY nested folder automatically
+    for root, dirs, files in os.walk(usb_path):
+        for file in files:
+            full_path = os.path.join(root, file)
+            extension = os.path.splitext(file)[1].lower()
+            
+            # 2. Filter high-risk execution files
+            if extension in ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf']:
+                # Save the relative nested path so Llama-3 can see where it was hiding
+                relative_path = os.path.relpath(full_path, usb_path)
+                suspicious_manifest.append(relative_path)
+                
+    return suspicious_manifest
+
+
+    **** this is the code looks for the tree to scanns the agent ****

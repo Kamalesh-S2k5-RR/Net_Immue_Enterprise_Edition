@@ -8,13 +8,15 @@ import psutil    # <--------  Agent 2
 import time
 import os
 import json
+import pygetwindow as gw
+"""
 
 # We bring back pygetwindow from your V1 architecture to track the screen!
 try:
     import pygetwindow as gw
 except ImportError:
     gw = None
-
+"""
 class ClipboardScanner:
     def __init__(self):
 

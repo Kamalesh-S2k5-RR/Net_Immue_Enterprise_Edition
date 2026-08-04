@@ -161,7 +161,7 @@ class AppUsageMonitor:
 class USBScanner:
     def __init__(self):
         # 1. High risk file extinctions 
-        self.risk_ext = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr']
+        self.risk_extensions = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr']
 
         # 2. track currently mounted ddrivers 
         self.known_drives = set(self._get_current_drivers())
@@ -255,7 +255,71 @@ class USBScanner:
         except Exception as e:
             print(f"[X] USB Scan Error: {e}")
 
-    def querantine_drive (self, drive_path, high_risk_files, ai_explanation):
+    def quarantine_drive(self, drive_path, high_risk_files, ai_explanation):
+        """Locks down the drive by neutralizing file extensions."""
+        quarantined_records = []
+        
+        for file_path in high_risk_files:
+            try:
+                quarantined_path = file_path + ".quarantine"
+                # Rename the file so Windows cannot execute it
+                os.rename(file_path, quarantined_path)
+                quarantined_records.append((file_path, quarantined_path))
+            except Exception as e:
+                print(f"[X] Failed to quarantine {file_path}: {e}")
+
+        # FIX 1: Ensure square brackets [] are used for dictionary indexing
+        self.quarantined_drives[drive_path] = quarantined_records
+
+        # FIX 2: Wrapped in try/except so notification issues never crash the agent
+        try:
+            notification.notify(
+                title="⚠️ Net Immune: USB Quarantined!",
+                message=f"Threat detected on {drive_path}. Executables neutralized.",
+                app_name="Net Immune",
+                timeout=8
+            )
+        except Exception as notify_err:
+            print(f"[!] Notification Toast Error: {notify_err}")
+        
+        print(f"\n🔒 [QUARANTINE ACTIVE] {len(quarantined_records)} files neutralized on {drive_path}.")
+        print("    -> Type 'revoke' in terminal to stay safe, or 'go_on' to override at your own risk.")
+        
+    def resolve_quarantine(self, drive_path, action):
+        """User Decision Handler: Revoke vs Go On."""
+        if drive_path not in self.quarantined_drives:
+            print("[!] No active quarantine found for this drive.")
+            return
+
+        records = self.quarantined_drives[drive_path]
+
+        if action == "revoke":
+            # Clean Option: Delete neutralized files or leave them locked
+            print(f"🛡️ [USB Scanner] Revoking drive access. Removing threats from {drive_path}...")
+            for original, locked in records:
+                try:
+                    if os.path.exists(locked):
+                        os.remove(locked) # Delete the neutralized payload
+                except Exception as e:
+                    print(f"[X] Error removing threat: {e}")
+                    
+            del self.quarantined_drives[drive_path]
+            print(f"✅ [USB Scanner] Drive {drive_path} cleaned and safe.")
+
+        elif action == "go_on":
+            # Risk Override Option: Restore original file extensions
+            print(f"⚠️ [USB Scanner] OVERRIDE ACCEPTED. Restoring files on {drive_path}...")
+            for original, locked in records:
+                try:
+                    if os.path.exists(locked):
+                        os.rename(locked, original) # Restore original extension
+                except Exception as e:
+                    print(f"[X] Error restoring file: {e}")
+                    
+            del self.quarantined_drives[drive_path]
+            print(f"🔓 [USB Scanner] Drive {drive_path} unlocked by user request.")
+
+
 
         
 
@@ -266,6 +330,9 @@ if __name__ == "__main__":
     # Initialize the agents
     clipboard_agent = ClipboardScanner()
     app_agent = AppUsageMonitor()
+    usb_agent = USBScanner()
+
+    print("\n 🚀 Netimmune Enterprise agents Activate @ wateching system .....\n")
     
     try:
         while True:
@@ -273,6 +340,8 @@ if __name__ == "__main__":
             
             # Watch the active screen!
             app_agent.audit_active_window()
+
+            usb_agent.audit_usb_mounts()
             
             time.sleep(1)
             

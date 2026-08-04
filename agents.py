@@ -9,6 +9,9 @@ import time
 import os
 import json
 import pygetwindow as gw
+import subprocess
+import tkinter as tk
+from tkinter import messagebox
 """
 
 # We bring back pygetwindow from your V1 architecture to track the screen!
@@ -160,17 +163,16 @@ class AppUsageMonitor:
 
 class USBScanner:
     def __init__(self):
-        # 1. High risk file extinctions 
-        self.risk_extensions = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr']
+        # 1. High risk file extensions (added .quarantine to catch existing neutralized files)
+        self.risk_extensions = ['.bat', '.ps1', '.vbs', '.exe', '.cmd', '.lnk', '.inf', '.scr', '.quarantine']
 
-        # 2. track currently mounted ddrivers 
+        # 2. Track currently mounted drives
         self.known_drives = set(self._get_current_drivers())
 
-        # in memory storage for currentlu quarantined files on a drive 
-        # format of the quarantine is [ ("E:\\folder\\miner.bat", "E:\\folder\\miner.bat.quarantine") ]
+        # In-memory storage for quarantined files
         self.quarantined_drives = {}
 
-        print("[*] USB Scanner Initilized. monitering for removable drivers...")
+        print("[*] USB Scanner Initialized. Monitoring for removable drives...")
 
     def _get_current_drivers(self):
         drives = []
@@ -182,26 +184,20 @@ class USBScanner:
         return drives
 
     def audit_usb_mounts(self):
-        # moniters for newly plugged in usb
         current_drives = set(self._get_current_drivers())
-
-        # check if new drive letter appear
         new_drives = current_drives - self.known_drives
 
         for drive in new_drives:
-            print(f"\n 🔌 [USB SCANNER] New storeage device detected at mount point --> {drive}") 
-            # run the deep scan in the seperate bg threat so pc dosnot freeze
+            print(f"\n🔌 [USB SCANNER] New storage device detected at mount point --> {drive}") 
             threading.Thread(target=self.inspect_drive, args=(drive,), daemon=True).start()
 
-        # update known dtive state
         self.known_drives = current_drives
 
     def inspect_drive(self, drive_path):
-        # recursively scans everu sub folder on usb drive
-        print(f"🔍 [USB SCANNER] Initiating deep recursive travesal on {drive_path}...")
+        print(f"🔍 [USB SCANNER] Initiating deep recursive traversal on {drive_path}...")
 
         suspicious_mainfest = []
-        full_file_map = []      # holds absolute path for quarantine action
+        full_file_map = []      
 
         try:
             # 1. LAYER 1: os.walk digs into deep nested folders
@@ -210,44 +206,51 @@ class USBScanner:
                     full_path = os.path.join(root, file)
                     ext = os.path.splitext(file)[1].lower()
 
-                    # 2. LAYER 2: filter high risk execution files and autoruns
-                    if ext in self.risk_extensions or 'autoruns' in file.lower():
+                    # 2. LAYER 2: Filter high risk execution files, autoruns, or existing .quarantine files
+                    if ext in self.risk_extensions or file.endswith('.quarantine') or 'autorun' in file.lower():
                         relative_path = os.path.relpath(full_path, drive_path)
                         suspicious_mainfest.append(relative_path)
                         full_file_map.append(full_path)
 
-            # if no high risk files exits anywhere on teh drive 
+            # If no high risk files exist anywhere on the drive 
             if not suspicious_mainfest:
-                print(f"🟢 [USB SCANNER] {drive_path} is CLEAN. no exexutable threats found. ")
-                notification.notify(
-                    title = "Net Immune: USB Safe", 
-                    message = f"Drive {drive_path} scanned and verified secure.",
-                    app_name = "Net Immune",
-                    timeout = 4
-                )
+                print(f"🟢 [USB SCANNER] {drive_path} is CLEAN. No executable threats found.")
+                try:
+                    notification.notify(
+                        title="Net Immune: USB Safe", 
+                        message=f"Drive {drive_path} scanned and verified secure.",
+                        app_name="Net Immune",
+                        timeout=4
+                    )
+                except Exception:
+                    pass
                 return
 
-            # 3. LAYER 3: Send file manifest map to llama-3 via ai bridge 
-            print(f"🧠 [USB SCANNER] handling {len(suspicious_mainfest)} flaged items to llama-3.....")
+            # 3. LAYER 3: Send file manifest map to Llama-3 via ai bridge
+            print(f"🧠 [USB SCANNER] Handling {len(suspicious_mainfest)} flagged items to Llama-3...")
 
             prompt = f"""
-           Analyze this USB storage file manifest for malware, autorun scripts, or hidden payload drop vectors:
-            
+            You are Net Immune's Enterprise EDR Threat Detection Engine.
+            Analyze this USB storage file manifest for malware, cracks, keygens, autorun scripts, or quarantined payload drop vectors:
+
             File Tree Manifest:
             {suspicious_mainfest}
-            
-            Determine if this drive is Safe or Suspicious.
-            If suspicious, start your response with "ACTION: QUARANTINE" followed by an XAI explanation.
-            Otherwise, start with "ACTION: SAFE" followed by an explanation.
+
+            STRICT SECURITY RULES:
+            1. ANY keygen, crack, bypass, .vbs script, .bat file, or files marked .quarantine MUST be treated as a HIGH SECURITY THREAT.
+            2. If ANY file looks suspicious or contains active/isolated threats, start your response with exact text:
+               "ACTION: QUARANTINE" followed by an XAI explanation.
+            3. ONLY if ALL files are verified safe standard software, start with:
+               "ACTION: SAFE" followed by an explanation.
             """
 
             ai_verdict = analyze_intent(prompt)
 
-            if "ACTION: QUARANTINE" in ai_verdict.upper():
-                print(f"\n 🚨 [USB SCANNER] THREAT DETECTED ON {drive_path}!")
-                print(f"    --> AI XAI EXPLANATION :{ai_verdict}")
+            if "QUARANTINE" in ai_verdict.upper():
+                print(f"\n🚨 [USB SCANNER] THREAT DETECTED ON {drive_path}!")
+                print(f"    --> AI XAI EXPLANATION: {ai_verdict}")
 
-                # Executive querantine action
+                # Execute physical pop-up and quarantine action
                 self.quarantine_drive(drive_path, full_file_map, ai_verdict)
             else:
                 print(f"🟢 [USB SCANNER] {drive_path} verified safe by AI.")
@@ -256,72 +259,76 @@ class USBScanner:
             print(f"[X] USB Scan Error: {e}")
 
     def quarantine_drive(self, drive_path, high_risk_files, ai_explanation):
-        """Locks down the drive by neutralizing file extensions."""
+        """Locks down the drive and spawns a physical Windows pop-up for the user."""
         quarantined_records = []
-        
+
         for file_path in high_risk_files:
             try:
-                quarantined_path = file_path + ".quarantine"
-                # Rename the file so Windows cannot execute it
-                os.rename(file_path, quarantined_path)
-                quarantined_records.append((file_path, quarantined_path))
+                # Avoid appending .quarantine twice if it's already quarantined
+                if not file_path.endswith('.quarantine'):
+                    quarantined_path = file_path + ".quarantine"
+                    os.rename(file_path, quarantined_path)
+                    quarantined_records.append((file_path, quarantined_path))
+                else:
+                    quarantined_records.append((file_path.replace('.quarantine', ''), file_path))
             except Exception as e:
                 print(f"[X] Failed to quarantine {file_path}: {e}")
 
-        # FIX 1: Ensure square brackets [] are used for dictionary indexing
         self.quarantined_drives[drive_path] = quarantined_records
 
-        # FIX 2: Wrapped in try/except so notification issues never crash the agent
-        try:
-            notification.notify(
-                title="⚠️ Net Immune: USB Quarantined!",
-                message=f"Threat detected on {drive_path}. Executables neutralized.",
-                app_name="Net Immune",
-                timeout=8
-            )
-        except Exception as notify_err:
-            print(f"[!] Notification Toast Error: {notify_err}")
-        
-        print(f"\n🔒 [QUARANTINE ACTIVE] {len(quarantined_records)} files neutralized on {drive_path}.")
-        print("    -> Type 'revoke' in terminal to stay safe, or 'go_on' to override at your own risk.")
+        print(f"\n🔒 [QUARANTINE ACTIVE] Threat files isolated on {drive_path}. Spawning pop-up...")
+
+        # Spawn top-most physical GUI message box
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes('-topmost', True)
+
+        msg = f"🚨 THREAT DETECTED ON USB: {drive_path}\n\nAI Verdict: {ai_explanation[:200]}...\n\nDo you want Net Immune to forcefully EJECT this drive to protect your system?\n\nClick YES to Eject.\nClick NO to Ignore."
+
+        user_clicked_yes = messagebox.askyesno("Net Immune - USB Threat", msg, parent=root)
+
+        if user_clicked_yes:
+            self.resolve_quarantine(drive_path, "revoke")
+        else:
+            self.resolve_quarantine(drive_path, "go_on")
+
+        root.destroy()
 
     def resolve_quarantine(self, drive_path, action):
-        """User Decision Handler: Revoke vs Go On."""
+        """Executes the user's physical button choice."""
         if drive_path not in self.quarantined_drives:
-            print("[!] No active quarantine found for this drive.")
             return
 
         records = self.quarantined_drives[drive_path]
 
         if action == "revoke":
-            # Clean Option: Delete neutralized files or leave them locked
-            print(f"🛡️ [USB Scanner] Revoking drive access. Removing threats from {drive_path}...")
-            for original, locked in records:
-                try:
-                    if os.path.exists(locked):
-                        os.remove(locked) # Delete the neutralized payload
-                except Exception as e:
-                    print(f"[X] Error removing threat: {e}")
-                    
+            print(f"🛡️ [USB Scanner] REVOKE CLICKED. Ejecting {drive_path}...")
+
+            drive_letter = drive_path.replace("\\", "")
+            ps_command = f'$Eject = New-Object -comObject Shell.Application; $Eject.Namespace(17).ParseName("{drive_letter}").InvokeVerb("Eject")'
+            subprocess.run(["powershell", "-Command", ps_command], capture_output=True)
+
             del self.quarantined_drives[drive_path]
-            print(f"✅ [USB Scanner] Drive {drive_path} cleaned and safe.")
+
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes('-topmost', True)
+            messagebox.showinfo("System Secured", f"Drive {drive_path} has been forcefully ejected.\n\nYou may now remove the physical USB safely.")
+            root.destroy()
+
+            print(f"✅ [USB Scanner] {drive_path} hardware safely ejected.")
 
         elif action == "go_on":
-            # Risk Override Option: Restore original file extensions
-            print(f"⚠️ [USB Scanner] OVERRIDE ACCEPTED. Restoring files on {drive_path}...")
+            print(f"⚠️ [USB Scanner] IGNORE CLICKED. Restoring files on {drive_path}...")
             for original, locked in records:
                 try:
                     if os.path.exists(locked):
-                        os.rename(locked, original) # Restore original extension
+                        os.rename(locked, original)
                 except Exception as e:
                     print(f"[X] Error restoring file: {e}")
-                    
+
             del self.quarantined_drives[drive_path]
-            print(f"🔓 [USB Scanner] Drive {drive_path} unlocked by user request.")
-
-
-
-        
+            print(f"🔓 [USB Scanner] {drive_path} unlocked. User assumed risk.")
 
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)

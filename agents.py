@@ -172,6 +172,91 @@ class USBScanner:
 
         print("[*] USB Scanner Initilized. monitering for removable drivers...")
 
+    def _get_current_drivers(self):
+        drives = []
+        try:
+            for part in psutil.disk_partitions(all=False):
+                drives.append(part.mountpoint)
+        except Exception:
+            pass
+        return drives
+
+    def audit_usb_mounts(self):
+        # moniters for newly plugged in usb
+        current_drives = set(self._get_current_drivers())
+
+        # check if new drive letter appear
+        new_drives = current_drives - self.known_drives
+
+        for drive in new_drives:
+            print(f"\n 🔌 [USB SCANNER] New storeage device detected at mount point --> {drive}") 
+            # run the deep scan in the seperate bg threat so pc dosnot freeze
+            threading.Thread(target=self.inspect_drive, args=(drive,), daemon=True).start()
+
+        # update known dtive state
+        self.known_drives = current_drives
+
+    def inspect_drive(self, drive_path):
+        # recursively scans everu sub folder on usb drive
+        print(f"🔍 [USB SCANNER] Initiating deep recursive travesal on {drive_path}...")
+
+        suspicious_mainfest = []
+        full_file_map = []      # holds absolute path for quarantine action
+
+        try:
+            # 1. LAYER 1: os.walk digs into deep nested folders
+            for root, dirs, files in os.walk(drive_path):
+                for file in files:
+                    full_path = os.path.join(root, file)
+                    ext = os.path.splitext(file)[1].lower()
+
+                    # 2. LAYER 2: filter high risk execution files and autoruns
+                    if ext in self.risk_extensions or 'autoruns' in file.lower():
+                        relative_path = os.path.relpath(full_path, drive_path)
+                        suspicious_mainfest.append(relative_path)
+                        full_file_map.append(full_path)
+
+            # if no high risk files exits anywhere on teh drive 
+            if not suspicious_mainfest:
+                print(f"🟢 [USB SCANNER] {drive_path} is CLEAN. no exexutable threats found. ")
+                notification.notify(
+                    title = "Net Immune: USB Safe", 
+                    message = f"Drive {drive_path} scanned and verified secure.",
+                    app_name = "Net Immune",
+                    timeout = 4
+                )
+                return
+
+            # 3. LAYER 3: Send file manifest map to llama-3 via ai bridge 
+            print(f"🧠 [USB SCANNER] handling {len(suspicious_mainfest)} flaged items to llama-3.....")
+
+            prompt = f"""
+           Analyze this USB storage file manifest for malware, autorun scripts, or hidden payload drop vectors:
+            
+            File Tree Manifest:
+            {suspicious_mainfest}
+            
+            Determine if this drive is Safe or Suspicious.
+            If suspicious, start your response with "ACTION: QUARANTINE" followed by an XAI explanation.
+            Otherwise, start with "ACTION: SAFE" followed by an explanation.
+            """
+
+            ai_verdict = analyze_intent(prompt)
+
+            if "ACTION: QUARANTINE" in ai_verdict.upper():
+                print(f"\n 🚨 [USB SCANNER] THREAT DETECTED ON {drive_path}!")
+                print(f"    --> AI XAI EXPLANATION :{ai_verdict}")
+
+                # Executive querantine action
+                self.quarantined_drivers(drive_path, full_file_map, ai_verdict)
+            else:
+                print(f"🟢 [USB SCANNER] {drive_path} verified safe by AI.")
+
+        except Exception as e:
+            print(f"[X] USB Scan Error: {e}")
+
+    def querantine_drive (self, drive_path, high_risk_files, ai_explanation):
+
         
 
 # ==========================================

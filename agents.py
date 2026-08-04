@@ -86,7 +86,7 @@ class AppUsageMonitor:
         if not gw:
             print("\n[X] App Monitor Error: 'pygetwindow' is missing!")
             print("    -> Fix: Open terminal and run: pip install pygetwindow")
-        else:
+        else: 
             print("[*] Display Monitor Initialized. Watching for unauthorized windows...")
 
         # --- CLEAN CODE: Directly load safe apps from config.json ---
@@ -168,7 +168,7 @@ class USBScanner:
 
         # in memory storage for currentlu quarantined files on a drive 
         # format of the quarantine is [ ("E:\\folder\\miner.bat", "E:\\folder\\miner.bat.quarantine") ]
-        self.quarantined_drivers = {}
+        self.quarantined_drives = {}
 
         print("[*] USB Scanner Initilized. monitering for removable drivers...")
 
@@ -248,7 +248,7 @@ class USBScanner:
                 print(f"    --> AI XAI EXPLANATION :{ai_verdict}")
 
                 # Executive querantine action
-                self.quarantined_drivers(drive_path, full_file_map, ai_verdict)
+                self.quarantine_drive(drive_path, full_file_map, ai_verdict)
             else:
                 print(f"🟢 [USB SCANNER] {drive_path} verified safe by AI.")
 
@@ -284,7 +284,7 @@ class USBScanner:
         
         print(f"\n🔒 [QUARANTINE ACTIVE] {len(quarantined_records)} files neutralized on {drive_path}.")
         print("    -> Type 'revoke' in terminal to stay safe, or 'go_on' to override at your own risk.")
-        
+
     def resolve_quarantine(self, drive_path, action):
         """User Decision Handler: Revoke vs Go On."""
         if drive_path not in self.quarantined_drives:

@@ -1,9 +1,9 @@
 import pyperclip
 import keyboard
 import threading
-import time
-from plyer import notification
-from ai_bridge import analyze_intent 
+import time         # <------ AGENT 1,2,3,4
+from plyer import notification          # <----- AGENT 1,2,3,4
+from ai_bridge import analyze_intent    # <----- AGENT 1,2,3,4
 import psutil    # <--------  Agent 2 
 import time
 import os
@@ -12,14 +12,8 @@ import pygetwindow as gw
 import subprocess
 import tkinter as tk
 from tkinter import messagebox
-"""
+import re           # <-- AGENT 4
 
-# We bring back pygetwindow from your V1 architecture to track the screen!
-try:
-    import pygetwindow as gw
-except ImportError:
-    gw = None
-"""
 class ClipboardScanner:
     def __init__(self):
 
@@ -330,6 +324,117 @@ class USBScanner:
             del self.quarantined_drives[drive_path]
             print(f"🔓 [USB Scanner] {drive_path} unlocked. User assumed risk.")
 
+
+class ActiveWebMonitor:
+    def  __init__(self):
+        self.web_cache = {}
+
+        # Stability tracking variables
+        self.current_stable_title = ""
+        self.stable_title_timer = 0
+        self.last_window_title = ""
+        
+        # Target applications and ignored states
+        self.browsers = ["chrome", "brave", "edge", "firefox", "opera"]
+        self.ignored_tabs = ["new tab", "start page", "untitled"]
+
+        if not gw:
+            print("\n[X] Web Monitor Error: 'pygetwindow' is missing!")
+        else:
+            print("[*] Web Monitor Initialized. Watching browser tabs...")
+
+    def audit_web_activity(self):
+        """Called continuously by the main while loop to check the current screen."""
+        if not gw:
+            return
+
+        try:
+            raw_title = gw.getActiveWindowTitle()
+            if not raw_title:
+                return
+
+            # Clean notification counters from the title (e.g., "(2) GitHub")
+            active_title = re.sub(r'^\(\d+\)\s*', '', raw_title)
+            lower_title = active_title.lower()
+
+            # Verify it is a browser and not an empty tab
+            is_browser = any(b in lower_title for b in self.browsers)
+            is_ignored = any(i in lower_title for i in self.ignored_tabs)
+
+            if is_browser and not is_ignored:
+                # Timer logic: Wait to see if the user stays on the page
+                if active_title == self.current_stable_title:
+                    self.stable_title_timer += 1
+                else:
+                    self.current_stable_title = active_title
+                    self.stable_title_timer = 0
+
+                # Trigger scan ONLY if they sit on the new page for 4 ticks
+                if self.stable_title_timer == 4 and active_title != self.last_window_title:
+                    threading.Thread(target=self.process_web_title, args=(active_title,), daemon=True).start()
+                    self.last_window_title = active_title
+
+        except Exception as e:
+            print(f"[X] Web Monitor Error: {e}")
+    def process_web_title(self, active_title):
+        """Handles the caching, AI scanning, and force-closing logic."""
+        
+        # 1. Check if we already scanned this site today
+        if active_title in self.web_cache:
+            res = self.web_cache[active_title]
+            
+            # If it was marked as a threat previously, kill it immediately without calling AI
+            if "SAFE" not in res.upper() and "ERROR" not in res.upper():
+                print(f"\n🚨 [WEB KILLER] Blocked re-visit to malicious site: {active_title[:30]}...")
+                keyboard.send('ctrl+w')
+                self._send_notification("🛡️ Threat Tab Terminated", f"Force-closed a known malicious site:\n{active_title[:40]}")
+            return
+
+        # 2. If it is a new site, analyze it
+        print(f"\n🌐 [WEB MONITOR] Checking site: {active_title[:40]}...")
+        
+        # Inject the v1 prompt rules specifically for web scanning
+        prompt = f"""
+        Analyze this active window title. Is the user on a dangerous, cracked, phishing, torrent, or illegal software site?
+        Window Title: {active_title}
+        Categorize exactly: [SAFE] or [UNSAFE_WEB]. Format exactly: [TAG] Reason.
+        """
+        
+        try:
+            ai_verdict = analyze_intent(prompt)
+        except Exception as e:
+            ai_verdict = f"[ERROR] AI failed: {e}"
+
+        # Save to memory cache
+        self.web_cache[active_title] = ai_verdict
+
+        # 3. Execute Actions based on AI Verdict
+        if "ERROR" in ai_verdict.upper():
+            print(f"⚠️ [WEB MONITOR] AI Error: {ai_verdict}")
+            
+        elif "SAFE" not in ai_verdict.upper():
+            print(f"🚨 [WEB KILLER] Malicious site detected! Executing ctrl+w on: {active_title[:30]}")
+            keyboard.send('ctrl+w')
+            
+            # Clean up the message for the Windows pop-up
+            clean_msg = ai_verdict.split("] ")[-1] if "] " in ai_verdict else ai_verdict
+            self._send_notification("🚨 Malicious Site Terminated!", f"Net Immune force-closed the tab.\nReason: {clean_msg[:150]}")
+            
+        else:
+            print(f"✅ [WEB MONITOR] Site verified safe.")
+
+    def _send_notification(self, title, message):
+        """Pushes a local Windows pop-up."""
+        try:
+            notification.notify(
+                title=title,
+                message=message,
+                app_name="Net Immune",
+                timeout=5
+            )
+        except Exception:
+            pass
+
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)
 # ==========================================
@@ -338,18 +443,20 @@ if __name__ == "__main__":
     clipboard_agent = ClipboardScanner()
     app_agent = AppUsageMonitor()
     usb_agent = USBScanner()
+    web_monitor = ActiveWebMonitor()
 
     print("\n 🚀 Netimmune Enterprise agents Activate @ wateching system .....\n")
     
     try:
         while True:
             clipboard_agent.check_passive_copy()
-            
             # Watch the active screen!
             app_agent.audit_active_window()
 
             usb_agent.audit_usb_mounts()
-            
+
+            web_monitor.process_web_title()
+
             time.sleep(1)
             
     except KeyboardInterrupt:

@@ -1,51 +1,69 @@
 from groq import Groq
 
 # 1. THE AUTHENTICATION 
-API_KEY =  "YOUR_GROQ_API_KEY_HERE"  # Use environment variabl
-client = Groq(api_key = API_KEY)
+API_KEY = "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
+client = Groq(api_key=API_KEY)
 
 # 2. The Core content 
-def analyze_intent(captured_text):
-    print(f"[*] sending data to llama-3 for analysis...")
+def analyze_intent(captured_text, agent_type="clipboard"):
+    print(f"[*] Sending {agent_type} data to llama-3 for analysis...")
 
-    try:            # 3. the system prompt
-                    # this is the your ai strict rules
-        security_rules = """
-        You are a elite cybersecurity agent.
-        analyze the copied text by the employee.
-        if it contains a hacking scripts, malware, password stealersa, scamers or malicious code reply exactly with : [MALWARE].
-        if normal text codes for school,project or safe replay exacctly with : [safe].
-        provide a sentence explain of why.
-        """
+    try:            
+        # 3. THE SYSTEM PROMPTS (Dynamic Routing)
+        if agent_type == "web":
+            security_rules = """
+            You are an elite enterprise cybersecurity agent monitoring web traffic.
+            1. If the text contains adult content, violence, weapons, illegal activities, pirated software, hacking tutorials, or phishing sites, reply EXACTLY with: [UNSAFE_WEB].
+            2. If it is a normal, safe website or search, reply EXACTLY with: [SAFE].
+            3. Provide a short explanation of why.
+            """
+        elif agent_type == "usb":
+            security_rules = """
+            You are Net Immune's EDR Threat Detection Engine.
+            Analyze the USB file manifest.
+            1. If ANY file looks suspicious (cracks, keygens, .vbs, .bat, .quarantine), start your response EXACTLY with: "ACTION: QUARANTINE" followed by an explanation.
+            2. If ALL files are verified standard software, start EXACTLY with: "ACTION: SAFE" followed by an explanation.
+            """
+        else: # Default Clipboard Rules
+            security_rules = """
+            You are an elite cybersecurity agent.
+            Analyze the copied text by the employee.
+            1. If it contains hacking scripts, malware, password stealers, scammers, or malicious code, reply EXACTLY with: [MALWARE].
+            2. If normal text codes for school, project, or safe, reply EXACTLY with: [SAFE].
+            3. Provide a 1-sentence explanation of why.
+            """
 
-        # 4.API CALLS(the api handshake)
+       # 4. API CALLS (The API Handshake)
         chat_completion = client.chat.completions.create(
-            messages = [
+            messages=[
                 {"role": "system", "content": security_rules},
-                {"role": "user", "content": captured_text}
+                {"role": "user", "content": str(captured_text)}
             ],
-            model = "llama-3.1-8b-instant",
-            temperature = 1.0
-        )       #we use rhe fast and light weight model for instant reply
-                # low temperature meand strict robotic and not reative contents
-        
+            # Change this back to your V1 model!
+            model="llama-3.3-70b-versatile",
+            temperature=0.4 
+        )
         # 5. The Response
-
         ai_verdict = chat_completion.choices[0].message.content
         return ai_verdict
     
     except Exception as e:
         return f"[ERROR] AI bridge failed..: {e}"
-"""  
-    # 6. ------------------------Manual test zone------------------------
+  
+# 6. ------------------------Manual test zone------------------------
 if __name__ == "__main__":
-    # test 1 safe
-    safe_text = "hey zoro, lets meet at elbaf ate 40 pm "
-    print("test 1(safe):", analyze_intent(safe_text))
+    # test 1 safe clipboard
+    safe_text = "hey zoro, lets meet at elbaf ate 40 pm"
+    print("test 1 (clipboard safe):", analyze_intent(safe_text, agent_type="clipboard"))
 
     print("\n--------------------------------------------\n")
 
-    # test 2 malware
+    # test 2 malware clipboard
     malicious_text = "import os, os.sys('del C :\\windows\\system31')"
-    print("test 2 (malware): ", analyze_intent(malicious_text))
-"""
+    print("test 2 (clipboard malware): ", analyze_intent(malicious_text, agent_type="clipboard"))
+    
+    print("\n--------------------------------------------\n")
+    
+    # test 3 malicious web search (The one that failed in your screenshot!)
+    bad_web = "how to kill a person - Brave Search"
+    print("test 3 (web monitor alert): ", analyze_intent(bad_web, agent_type="web"))

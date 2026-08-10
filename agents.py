@@ -402,7 +402,7 @@ class ActiveWebMonitor:
         """
         
         try:
-            ai_verdict = analyze_intent(prompt)
+            ai_verdict = analyze_intent(prompt, agent_type="web")
         except Exception as e:
             ai_verdict = f"[ERROR] AI failed: {e}"
 
@@ -410,10 +410,14 @@ class ActiveWebMonitor:
         self.web_cache[active_title] = ai_verdict
 
         # 3. Execute Actions based on AI Verdict
+        # Optional: Print the raw AI verdict to the terminal so you can see exactly what it said!
+        print(f"   -> AI Response: {ai_verdict.strip()}")
+
         if "ERROR" in ai_verdict.upper():
             print(f"⚠️ [WEB MONITOR] AI Error: {ai_verdict}")
             
-        elif "SAFE" not in ai_verdict.upper():
+        # THE FIX: Explicitly check for UNSAFE instead of checking if SAFE is missing
+        elif "UNSAFE" in ai_verdict.upper():
             print(f"🚨 [WEB KILLER] Malicious site detected! Executing ctrl+w on: {active_title[:30]}")
             keyboard.send('ctrl+w')
             

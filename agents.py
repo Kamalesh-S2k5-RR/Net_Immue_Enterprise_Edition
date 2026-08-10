@@ -376,6 +376,7 @@ class ActiveWebMonitor:
 
         except Exception as e:
             print(f"[X] Web Monitor Error: {e}")
+
     def process_web_title(self, active_title):
         """Handles the caching, AI scanning, and force-closing logic."""
         
@@ -455,7 +456,7 @@ if __name__ == "__main__":
 
             usb_agent.audit_usb_mounts()
 
-            web_monitor.process_web_title()
+            web_monitor.audit_web_activity()
 
             time.sleep(1)
             

@@ -440,6 +440,126 @@ class ActiveWebMonitor:
         except Exception:
             pass
 
+
+class DownloadMonitor:
+    def __init__(self):
+      # Locate the universal Windows Downloads folder automatically
+        self.downloads_folder = os.path.join(os.path.expanduser('~'), 'Downloads')
+        
+        try:
+            # Take a snapshot of everything currently in the folder so we don't scan old files
+            self.known_downloads = set(os.listdir(self.downloads_folder))
+        except Exception as e:
+            print(f"[X] Could not access Downloads folder: {e}")
+            self.known_downloads = set()
+            
+        print(f"[*] Download Monitor Initialized. Watching EXACTLY: {self.downloads_folder}...")
+
+    def audit_downloads(self):
+        """Called continuously by the main while loop to check for new drops."""
+        try:
+            current_downloads = set(os.listdir(self.downloads_folder))
+            new_files = current_downloads - self.known_downloads
+            
+            for new_file in new_files:
+                # Ignore active browser downloads and already quarantined files
+                if new_file.endswith(('.tmp', '.crdownload', '.quarantine')):
+                    self.known_downloads.add(new_file)
+                    continue
+                    
+                print(f"\n📥 [DOWNLOAD MONITOR] New file dropped: {new_file}")
+                
+                # Push the heavy scanning to a background thread so the whole app doesn't freeze
+                threading.Thread(target=self.process_file, args=(new_file,), daemon=True).start()
+                
+                # Mark it as known so we don't scan it twice
+                self.known_downloads.add(new_file)
+                
+        except Exception:
+            pass
+
+    def process_file(self, filename):
+        full_path = os.path.join(self.downloads_folder, filename)
+        
+        try:
+            # Give Windows/Browser 1 second to release the file lock
+            time.sleep(1.5) 
+            
+            file_size_mb = os.path.getsize(full_path) / (1024 * 1024)
+            
+            # If it's a massive file (like a 60GB game), don't read the code, just scan the name
+            if file_size_mb > 15.0:
+                content_peek = f"[File too large ({round(file_size_mb, 1)} MB). Analyzed filename only.]"
+            else:
+                # Grab the first 2048 bytes of the file to check headers for hidden malware
+                with open(full_path, 'rb') as f:
+                    content_peek = f.read(2048).decode('utf-8', errors='ignore')
+        except Exception as e:
+            content_peek = "[Unreadable Binary or File Locked]"
+
+        payload = f"Filename: {filename}\nInternal File Code/Headers: {content_peek}"
+        print(f"[*] Sending {filename} data to llama-3 for analysis...")
+        
+        # Call AI Bridge with the new specific agent type
+        ai_verdict = analyze_intent(payload, agent_type="download")
+        
+        print(f"   -> AI Response: {ai_verdict.strip()}")
+        
+        if "ERROR" in ai_verdict.upper():
+            print(f"⚠️ [DOWNLOAD MONITOR] AI Error: {ai_verdict}")
+        elif "UNSAFE" in ai_verdict.upper() or "MALWARE" in ai_verdict.upper():
+            print(f"🚨 [DOWNLOAD KILLER] Malicious file intercepted!")
+            self.quarantine_and_prompt(full_path, filename, ai_verdict)
+        else:
+            print(f"✅ [DOWNLOAD MONITOR] File verified safe.")
+
+    def quarantine_and_prompt(self, full_path, filename, ai_explanation):
+        """Locks the file and forces the user to make a physical security choice."""
+        quarantine_path = full_path + ".quarantine"
+        
+        try:
+            # 1. Neutralize the file immediately by changing its extension
+            if os.path.exists(full_path):
+                os.rename(full_path, quarantine_path)
+                
+            print(f"🔒 [QUARANTINE ACTIVE] {filename} isolated. Spawning UI Pop-up...")
+            
+            # Spawn top-most physical GUI message box
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes('-topmost', True)
+            
+            clean_msg = ai_explanation.split("] ")[-1] if "] " in ai_explanation else ai_explanation
+            msg = f"🚨 MALICIOUS FILE CAUGHT: {filename}\n\nAI Verdict: {clean_msg[:200]}...\n\nDo you want to REVOKE and permanently delete this file? (Recommended)\n\nClick YES to Delete.\nClick NO to Run Anyway."
+            
+            user_clicked_yes = messagebox.askyesno("Net Immune - Threat Intercepted", msg, parent=root)
+            
+            if user_clicked_yes:
+                if os.path.exists(quarantine_path):
+                    os.remove(quarantine_path)
+                print(f"✅ [DOWNLOAD MONITOR] {filename} destroyed.")
+                messagebox.showinfo("System Secured", f"✅ {filename} was successfully deleted.\n\nYour PC is safe.", parent=root)
+            else:
+                # Secondary warning if they try to bypass security
+                run_anyway = messagebox.askyesno(
+                    "Net Immune - CRITICAL CAUTION",
+                    f"⚠️ CRITICAL WARNING ⚠️\n\nYou are attempting to bypass security.\nThis file is highly likely to damage your PC, steal data, or install ransomware.\n\nAre you ABSOLUTELY sure you want to restore {filename}?\n\nClick YES to Run Anyway.\nClick NO to Cancel and Delete.",
+                    parent=root
+                )
+                if run_anyway:
+                    if os.path.exists(quarantine_path):
+                        os.rename(quarantine_path, full_path)
+                    print(f"⚠️ [DOWNLOAD MONITOR] Security bypassed. User forcefully restored {filename}.")
+                else:
+                    if os.path.exists(quarantine_path):
+                        os.remove(quarantine_path)
+                    print(f"✅ [DOWNLOAD MONITOR] {filename} destroyed.")
+                    messagebox.showinfo("System Secured", f"✅ Smart choice.\n\n{filename} was successfully deleted.", parent=root)
+            
+            root.destroy()
+        except Exception as e:
+            print(f"[X] Failed to handle quarantined file: {e}")
+
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)
 # ==========================================
@@ -449,6 +569,7 @@ if __name__ == "__main__":
     app_agent = AppUsageMonitor()
     usb_agent = USBScanner()
     web_monitor = ActiveWebMonitor()
+    down_monitor = DownloadMonitor()
 
     print("\n 🚀 Netimmune Enterprise agents Activate @ wateching system .....\n")
     
@@ -460,7 +581,9 @@ if __name__ == "__main__":
 
             usb_agent.audit_usb_mounts()
 
-            web_monitor.audit_web_activity()
+            # web_monitor.audit_web_activity()
+
+            down_monitor.audit_downloads()
 
             time.sleep(1)
             

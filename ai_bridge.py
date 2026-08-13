@@ -1,7 +1,7 @@
 from groq import Groq
 
 # 1. THE AUTHENTICATION 
-API_KEY = "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
+API_KEY =  "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
 client = Groq(api_key=API_KEY)
 
 # 2. The Core content 
@@ -17,6 +17,7 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             2. If it is a normal, safe website or search, reply EXACTLY with: [SAFE].
             3. Provide a short explanation of why.
             """
+
         elif agent_type == "usb":
             security_rules = """
             You are Net Immune's EDR Threat Detection Engine.
@@ -24,6 +25,17 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             1. If ANY file looks suspicious (cracks, keygens, .vbs, .bat, .quarantine), start your response EXACTLY with: "ACTION: QUARANTINE" followed by an explanation.
             2. If ALL files are verified standard software, start EXACTLY with: "ACTION: SAFE" followed by an explanation.
             """
+
+        elif agent_type == "download":
+            security_rules = """
+            You are Net Immune's EDR Threat Detection Engine.
+            Analyze this downloaded file name AND its internal text headers. Look for malware signatures, obfuscated code, or hacking tools. 
+            STRICT RULES:
+            1. If it contains malicious intent, double extensions (e.g., .pdf.exe), or dangerous script types, reply EXACTLY with: [UNSAFE_DOWNLOAD].
+            2. If it is a known safe tool or normal document, reply EXACTLY with: [SAFE].
+            3. Provide a short 1-sentence explanation.
+            """
+
         else: # Default Clipboard Rules
             security_rules = """
             You are an elite cybersecurity agent.
@@ -32,6 +44,8 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             2. If normal text codes for school, project, or safe, reply EXACTLY with: [SAFE].
             3. Provide a 1-sentence explanation of why.
             """
+
+        
 
        # 4. API CALLS (The API Handshake)
         chat_completion = client.chat.completions.create(

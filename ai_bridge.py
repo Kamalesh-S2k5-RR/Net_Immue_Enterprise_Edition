@@ -36,6 +36,16 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             3. Provide a short 1-sentence explanation.
             """
 
+        elif agent_type == "manual_file":
+            security_rules = """
+            You are Net Immune's EDR Threat Detection Engine.
+            Analyze this manually uploaded file name AND its internal text headers. 
+            STRICT RULES:
+            1. Look for malicious intent, double extensions (e.g., .pdf.exe), or dangerous script types. 
+            2. Categorize exactly: [SAFE], [MALWARE], or [UNSAFE_PIRACY]. 
+            3. Format exactly: [TAG] Reason.
+            """
+
         else: # Default Clipboard Rules
             security_rules = """
             You are an elite cybersecurity agent.

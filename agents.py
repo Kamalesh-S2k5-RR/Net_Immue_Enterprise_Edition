@@ -560,6 +560,82 @@ class DownloadMonitor:
         except Exception as e:
             print(f"[X] Failed to handle quarantined file: {e}")
 
+
+class UIDropzoneScanner:
+    def __init__(self):
+        # Create a safe zone folder to store the scan logs
+        self.watch_folder = "Threat_Dropzone"
+        if not os.path.exists(self.watch_folder):
+            os.makedirs(self.watch_folder)
+        print(f"[*] UI Dropzone Backend Initialized. Ready to receive manual scans.")
+
+    def scan_dropped_file(self, file_path):
+        """This function will eventually be called by your mascot UI when a file is dropped."""
+        # Clean the file path of any {} brackets added by the Tkinter drag-and-drop
+        clean_path = file_path.strip('{}')
+        filename = os.path.basename(clean_path)
+        print(f"\n📂 [UI DROPZONE] Initiating manual scan on: {filename}...")
+        
+        try:
+            # 1. Read from the ORIGINAL file directly (No copying massive files!)
+            try:
+                file_size_mb = os.path.getsize(clean_path) / (1024 * 1024)
+                if file_size_mb > 15.0:
+                    content_peek = f"[File too large ({round(file_size_mb, 1)} MB). Analyzed filename only.]"
+                else:
+                    with open(clean_path, 'rb') as f:
+                        content_peek = f.read(2048).decode('utf-8', errors='ignore')
+            except Exception as e:
+                content_peek = f"[Error Reading Original File: {e}]"
+
+            # 2. Create a tiny 1KB text marker receipt
+            marker_path = os.path.join(self.watch_folder, filename + ".scanned.txt")
+            try:
+                with open(marker_path, "w", encoding="utf-8") as marker_file:
+                    marker_file.write(f"Original File: {clean_path}\nScanned On: {time.strftime('%Y-%m-%d %H:%M:%S')}\nStatus: Processed")
+            except:
+                pass
+            
+            # 3. Send payload to Llama-3
+            payload = f"Filename: {filename}\nInternal File Code/Headers: {content_peek}"
+            print(f"[*] Sending manual scan data to llama-3...")
+            
+            ai_verdict = analyze_intent(payload, agent_type="manual_file")
+            
+            print(f"   -> AI Response: {ai_verdict.strip()}")
+            
+            # 4. Handle the Verdict and return it to the UI
+            if "ERROR" in ai_verdict.upper():
+                print(f"⚠️ [UI DROPZONE] AI Error: {ai_verdict}")
+                return "ERROR"
+            elif "SAFE" not in ai_verdict.upper():
+                print(f"🚨 [UI DROPZONE KILLER] Threat Detected in {filename}!")
+                self._send_notification("🚨 Manual Scan Threat!", ai_verdict)
+                return "THREAT"
+            else:
+                print(f"✅ [UI DROPZONE] {filename} is Safe.")
+                self._send_notification("✅ File is Safe", ai_verdict)
+                return "SAFE"
+                
+        except Exception as main_e:
+            print(f"[X] System Error during manual scan: {main_e}")
+            return "ERROR"
+
+    def _send_notification(self, title, message):
+        """Pushes a local Windows pop-up."""
+        try:
+            # Clean up the message for the Windows pop-up
+            clean_msg = message.split("] ")[-1] if "] " in message else message
+            
+            notification.notify(
+                title=title,
+                message=clean_msg[:150],
+                app_name="Net Immune",
+                timeout=5
+            )
+        except Exception:
+            pass
+
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)
 # ==========================================
@@ -568,8 +644,9 @@ if __name__ == "__main__":
     clipboard_agent = ClipboardScanner()
     app_agent = AppUsageMonitor()
     usb_agent = USBScanner()
-    web_monitor = ActiveWebMonitor()
-    down_monitor = DownloadMonitor()
+    web_agent = ActiveWebMonitor()
+    download_agent = DownloadMonitor()
+    uidrop_agent = UIDropzoneScanner()
 
     print("\n 🚀 Netimmune Enterprise agents Activate @ wateching system .....\n")
     
@@ -581,9 +658,11 @@ if __name__ == "__main__":
 
             usb_agent.audit_usb_mounts()
 
-            # web_monitor.audit_web_activity()
+            # web_agent.audit_web_activity()     < ------------- hey check this is the final if teh web agent is not working>________
 
-            down_monitor.audit_downloads()
+            download_agent.audit_downloads()
+
+            uidrop_agent.scan_dropped_file()
 
             time.sleep(1)
             

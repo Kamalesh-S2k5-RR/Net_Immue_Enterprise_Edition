@@ -1,7 +1,7 @@
 from groq import Groq
 
 # 1. THE AUTHENTICATION 
-API_KEY =  "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
+API_KEY = "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
 client = Groq(api_key=API_KEY)
 
 # 2. The Core content 

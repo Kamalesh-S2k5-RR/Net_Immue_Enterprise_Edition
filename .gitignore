@@ -23,3 +23,6 @@ ENV/
 # Git
 .DS_Store
 Thumbs.db
+
+# file temp
+Threat_Dropzone

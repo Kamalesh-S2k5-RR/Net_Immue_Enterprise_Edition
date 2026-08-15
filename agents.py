@@ -570,14 +570,13 @@ class UIDropzoneScanner:
         print(f"[*] UI Dropzone Backend Initialized. Ready to receive manual scans.")
 
     def scan_dropped_file(self, file_path):
-        """This function will eventually be called by your mascot UI when a file is dropped."""
-        # Clean the file path of any {} brackets added by the Tkinter drag-and-drop
-        clean_path = file_path.strip('{ }')
+        """This function receives the file, scans it, writes a detailed log, and returns the verdict."""
+        clean_path = file_path.strip('{}')
         filename = os.path.basename(clean_path)
         print(f"\n📂 [UI DROPZONE] Initiating manual scan on: {filename}...")
         
         try:
-            # 1. Read from the ORIGINAL file directly (No copying massive files!)
+            # 1. Read from the ORIGINAL file directly 
             try:
                 file_size_mb = os.path.getsize(clean_path) / (1024 * 1024)
                 if file_size_mb > 15.0:
@@ -587,48 +586,47 @@ class UIDropzoneScanner:
                         content_peek = f.read(2048).decode('utf-8', errors='ignore')
             except Exception as e:
                 content_peek = f"[Error Reading Original File: {e}]"
+            
+            # 2. Send payload to Llama-3 FIRST
+            payload = f"Filename: {filename}\nInternal File Code/Headers: {content_peek}"
+            print(f"[*] Sending manual scan data to llama-3...")
+            ai_verdict = analyze_intent(payload, agent_type="manual_file")
+            
+            # Extract just the clean explanation
+            clean_msg = ai_verdict.split("] ")[-1] if "] " in ai_verdict else ai_verdict
+            
+            # 3. Determine the final status and print to terminal
+            if "ERROR" in ai_verdict.upper():
+                status = "ERROR"
+                print(f"⚠️ [UI DROPZONE] AI Error: {clean_msg}")
+            elif "UNSAFE" in ai_verdict.upper() or "MALWARE" in ai_verdict.upper():
+                status = "THREAT"
+                print(f"🚨 [UI DROPZONE KILLER] Threat Detected in {filename}!")
+                self._send_notification("🚨 Manual Scan Threat!", clean_msg)
+            else:
+                status = "SAFE"
+                print(f"✅ [UI DROPZONE] {filename} is Safe.")
+                self._send_notification("✅ File is Safe", clean_msg)
 
-            # 2. Create a tiny 1KB text marker receipt
+            # 4. NOW write the detailed receipt to the Dropzone folder
             marker_path = os.path.join(self.watch_folder, filename + ".scanned.txt")
             try:
                 with open(marker_path, "w", encoding="utf-8") as marker_file:
-                    marker_file.write(f"Original File: {clean_path}\nScanned On: {time.strftime('%Y-%m-%d %H:%M:%S')}\nStatus: Processed")
-            except:
-                pass
-            
-            # 3. Send payload to Llama-3
-            payload = f"Filename: {filename}\nInternal File Code/Headers: {content_peek}"
-            print(f"[*] Sending manual scan data to llama-3...")
-            
-            ai_verdict = analyze_intent(payload, agent_type="manual_file")
-            
-            print(f"   -> AI Response: {ai_verdict.strip()}")
-            
-           # 4. Handle the Verdict and return it to the UI
-            # Extract just the explanation by splitting away the [TAG]
-            clean_msg = ai_verdict.split("] ")[-1] if "] " in ai_verdict else ai_verdict
-            
-            if "ERROR" in ai_verdict.upper():
-                print(f"⚠️ [UI DROPZONE] AI Error: {ai_verdict}")
-                return "ERROR", clean_msg
+                    marker_file.write(f"--- NET IMMUNE DETAILED SCAN LOG ---\n")
+                    marker_file.write(f"File Name:     {filename}\n")
+                    marker_file.write(f"Original Path: {clean_path}\n")
+                    marker_file.write(f"Scanned On:    {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    marker_file.write(f"Verdict:       [{status}]\n")
+                    marker_file.write(f"AI Analysis:   {clean_msg}\n")
+            except Exception as log_error:
+                print(f"[X] Could not write detailed log: {log_error}")
                 
-            elif "UNSAFE" in ai_verdict.upper() or "MALWARE" in ai_verdict.upper():
-                print(f"🚨 [UI DROPZONE KILLER] Threat Detected in {filename}!")
-                self._send_notification("🚨 Manual Scan Threat!", clean_msg)
-                
-                # Return BOTH the threat tag and the explanation
-                return "THREAT", clean_msg
-                
-            else:
-                print(f"✅ [UI DROPZONE] {filename} is Safe.")
-                self._send_notification("✅ File is Safe", clean_msg)
-                
-                # Return BOTH the safe tag and the explanation
-                return "SAFE", clean_msg
+            # 5. Return BOTH the threat tag and the explanation back to mascot_ui.py
+            return status, clean_msg
                 
         except Exception as main_e:
             print(f"[X] System Error during manual scan: {main_e}")
-            return "ERROR"
+            return "ERROR", str(main_e)
 
     def _send_notification(self, title, message):
         """Pushes a local Windows pop-up."""

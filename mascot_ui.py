@@ -87,13 +87,38 @@ class MascotWidget:
 
     # --- ADDED DROP HANDLER LOGIC ---
     def handle_file_drop(self, event):
-        file_path = event.data.strip('{}') 
-        print(f"\n[*] UI Dropzone Intercepted: {file_path}")
+        # 1. Safely split multiple dropped files into a proper list
+        dropped_files = self.root.tk.splitlist(event.data)
         
-        # FIX: Removed the underscore
+        print(f"\n[*] UI Dropzone Intercepted {len(dropped_files)} file(s). Initiating bulk scan...")
         self.set_temporary_status_skin("idle")
         
-        self.root.after(2000, lambda: self.process_scan_result(file_path))
+        # 2. Pass the entire list to the processor
+        self.root.after(1000, lambda: self.process_multiple_scans(dropped_files))
+
+    def process_multiple_scans(self, file_list):
+        overall_threat = False
+        
+        # 3. Loop through and scan every single file in the batch
+        for file_path in file_list:
+            verdict, explanation = self.dropzone_backend.scan_dropped_file(file_path)
+            
+            if verdict == "THREAT":
+                print(f"\n>>> UI Verdict: [DANGER] {explanation}")
+                overall_threat = True # If even one file is bad, mark the whole batch as a threat
+            elif verdict == "SAFE":
+                print(f"\n>>> UI Verdict: [SAFE] {explanation}")
+            else:
+                print(f"\n>>> UI Verdict: [ERROR] {explanation}")
+                
+        # 4. Change the bot's face based on the WORST result from the batch
+        if overall_threat:
+            self.set_temporary_status_skin("alert")
+        else:
+            self.set_temporary_status_skin("safe")
+            
+        # Return to the normal idle animation after 3 seconds
+        self.root.after(3000, self.update_skin_display)
 
     def process_scan_result(self, file_path):
         if "malicious" in file_path.lower() or file_path.endswith(".exe"):

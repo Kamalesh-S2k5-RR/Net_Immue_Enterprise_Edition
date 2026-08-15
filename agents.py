@@ -572,7 +572,7 @@ class UIDropzoneScanner:
     def scan_dropped_file(self, file_path):
         """This function will eventually be called by your mascot UI when a file is dropped."""
         # Clean the file path of any {} brackets added by the Tkinter drag-and-drop
-        clean_path = file_path.strip('{}')
+        clean_path = file_path.strip('{ }')
         filename = os.path.basename(clean_path)
         print(f"\n📂 [UI DROPZONE] Initiating manual scan on: {filename}...")
         
@@ -604,18 +604,27 @@ class UIDropzoneScanner:
             
             print(f"   -> AI Response: {ai_verdict.strip()}")
             
-            # 4. Handle the Verdict and return it to the UI
+           # 4. Handle the Verdict and return it to the UI
+            # Extract just the explanation by splitting away the [TAG]
+            clean_msg = ai_verdict.split("] ")[-1] if "] " in ai_verdict else ai_verdict
+            
             if "ERROR" in ai_verdict.upper():
                 print(f"⚠️ [UI DROPZONE] AI Error: {ai_verdict}")
-                return "ERROR"
-            elif "SAFE" not in ai_verdict.upper():
+                return "ERROR", clean_msg
+                
+            elif "UNSAFE" in ai_verdict.upper() or "MALWARE" in ai_verdict.upper():
                 print(f"🚨 [UI DROPZONE KILLER] Threat Detected in {filename}!")
-                self._send_notification("🚨 Manual Scan Threat!", ai_verdict)
-                return "THREAT"
+                self._send_notification("🚨 Manual Scan Threat!", clean_msg)
+                
+                # Return BOTH the threat tag and the explanation
+                return "THREAT", clean_msg
+                
             else:
                 print(f"✅ [UI DROPZONE] {filename} is Safe.")
-                self._send_notification("✅ File is Safe", ai_verdict)
-                return "SAFE"
+                self._send_notification("✅ File is Safe", clean_msg)
+                
+                # Return BOTH the safe tag and the explanation
+                return "SAFE", clean_msg
                 
         except Exception as main_e:
             print(f"[X] System Error during manual scan: {main_e}")
@@ -661,8 +670,6 @@ if __name__ == "__main__":
             # web_agent.audit_web_activity()     < ------------- hey check this is the final if teh web agent is not working>________
 
             download_agent.audit_downloads()
-
-            uidrop_agent.scan_dropped_file()
 
             time.sleep(1)
             

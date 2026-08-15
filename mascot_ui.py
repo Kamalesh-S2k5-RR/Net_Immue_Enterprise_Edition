@@ -5,6 +5,7 @@ import os
 # import pywinstyles
 import keyboard
 from tkinterdnd2 import TkinterDnD, DND_FILES # Correctly importing the DND classes
+from agents import UIDropzoneScanner
 
 CONFIG_FILE = "skins.json"
 
@@ -12,6 +13,8 @@ class MascotWidget:
     def __init__(self):
         # ─── MODIFIED FOUNDATION ──────────────────────────────────────────
         self.root = TkinterDnD.Tk()
+        # Boot up the backend dropzone engine
+        self.dropzone_backend = UIDropzoneScanner()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
 
@@ -189,6 +192,26 @@ class MascotWidget:
 
     def run(self):
         self.root.mainloop()
+
+    def process_scan_result(self, file_path):
+        # 1. Receive BOTH the verdict and the explanation from agents.py
+        verdict, explanation = self.dropzone_backend.scan_dropped_file(file_path)
+        
+        # 2. Print the exact AI explanation directly in the UI output
+        if verdict == "THREAT":
+            print(f"\n>>> UI Verdict: [DANGER] {explanation}")
+            self.set_temporary_status_skin("alert")
+            
+        elif verdict == "SAFE":
+            print(f"\n>>> UI Verdict: [SAFE] {explanation}")
+            self.set_temporary_status_skin("safe")
+            
+        else:
+            print(f"\n>>> UI Verdict: [ERROR] {explanation}")
+            self.set_temporary_status_skin("idle") 
+            
+        # Return to the normal idle animation after 3 seconds
+        self.root.after(3000, self.update_skin_display)
 
 if __name__ == "__main__":
     app = MascotWidget()

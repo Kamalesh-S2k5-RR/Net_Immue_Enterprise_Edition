@@ -643,6 +643,81 @@ class UIDropzoneScanner:
         except Exception:
             pass
 
+class ProcessWatchdog:
+    def __init__(self):
+        # We don't want to scan every single second (that would lag your PC). 
+        # We will scan once every 30 ticks (approx 30 seconds).
+        self.scan_interval = 30
+        self.tick = 0
+        print(f"[*] Process Watchdog Initialized. Monitoring CPU, RAM, and Network Activity...")
+
+    def audit_system_health(self):
+        """Called continuously by the main loop, but only executes every 30 seconds."""
+        self.tick += 1
+        if self.tick < self.scan_interval:
+            return
+            
+        self.tick = 0 # Reset the timer
+        
+        # Push the heavy scanning to a background thread so the whole app doesn't freeze
+        threading.Thread(target=self._scan_and_analyze, daemon=True).start()
+
+    def _scan_and_analyze(self):
+        try:
+            suspicious_procs = []
+            
+            # 1. Grab the top processes currently eating the most CPU or RAM
+            for p in sorted(psutil.process_iter(['pid', 'name', 'cpu_percent', 'memory_info']), key=lambda x: x.info['cpu_percent'] if x.info['cpu_percent'] else 0, reverse=True)[:5]:
+                cpu_usage = p.info['cpu_percent']
+                ram_mb = p.info['memory_info'].rss / (1024 * 1024)
+                
+                # Flag it if it uses more than 20% CPU or 500MB of RAM
+                if cpu_usage > 20.0 or ram_mb > 500.0:
+                    suspicious_procs.append(f"Name: {p.info['name']} | CPU: {cpu_usage}% | RAM: {ram_mb:.1f}MB")
+
+            # 2. Grab a sample of ACTIVE outward-facing network connections
+            net_conns = []
+            for conn in psutil.net_connections(kind='inet'):
+                if conn.status == 'ESTABLISHED' and conn.raddr:
+                    net_conns.append(f"Port: {conn.laddr.port} -> Remote IP: {conn.raddr.ip}:{conn.raddr.port}")
+                    if len(net_conns) >= 5: # Limit to 5 to avoid overloading the AI
+                        break
+            
+            # If the system is quiet, do nothing
+            if not suspicious_procs and not net_conns:
+                return 
+
+            # 3. Format the data and send it to the AI Bridge
+            payload = "High Resource Processes:\n" + "\n".join(suspicious_procs) + "\n\nActive Network Connections:\n" + "\n".join(net_conns)
+            
+            ai_verdict = analyze_intent(payload, agent_type="process")
+            clean_msg = ai_verdict.split("] ")[-1] if "] " in ai_verdict else ai_verdict
+            
+            # 4. Handle the Verdict
+            if "UNSAFE" in ai_verdict.upper() or "MALWARE" in ai_verdict.upper():
+                print(f"\n🚨 [PROCESS KILLER] Suspicious Background Activity Detected!")
+                print(f"   -> AI Explanation: {clean_msg}")
+                self._send_notification("🚨 Suspicious Process/Network Threat!", clean_msg)
+            else:
+                # We stay completely silent on [SAFE] verdicts so we don't spam your terminal every 30 seconds!
+                pass 
+                
+        except Exception as e:
+            pass # Fail silently so the background loop never crashes
+
+    def _send_notification(self, title, message):
+        """Pushes a local Windows pop-up."""
+        try:
+            notification.notify(
+                title=title,
+                message=message[:150],
+                app_name="Net Immune",
+                timeout=5
+            )
+        except Exception:
+            pass
+
+
 # ==========================================
 # THE ENGINE (This keeps the terminal alive)
 # ==========================================
@@ -654,20 +729,23 @@ if __name__ == "__main__":
     web_agent = ActiveWebMonitor()
     download_agent = DownloadMonitor()
     uidrop_agent = UIDropzoneScanner()
+    process_agent = ProcessWatchdog()
 
     print("\n 🚀 Netimmune Enterprise agents Activate @ wateching system .....\n")
     
     try:
         while True:
-            clipboard_agent.check_passive_copy()
-            # Watch the active screen!
+            clipboard_agent.check_passive_copy()    
+       
             app_agent.audit_active_window()
 
             usb_agent.audit_usb_mounts()
 
-            # web_agent.audit_web_activity()     < ------------- hey check this is the final if teh web agent is not working>________
+            # web_agent.audit_web_activity()    # < ------------- hey check this is the final if teh web agent is not working>________
 
             download_agent.audit_downloads()
+
+            process_agent.audit_system_health()
 
             time.sleep(1)
             

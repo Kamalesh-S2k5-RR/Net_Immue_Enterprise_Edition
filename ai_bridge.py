@@ -1,7 +1,7 @@
 from groq import Groq
 
 # 1. THE AUTHENTICATION 
-API_KEY = "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
+API_KEY =  "YOUR_GROQ_API_KEY_HERE"  # Put your API key back here!
 client = Groq(api_key=API_KEY)
 
 # 2. The Core content 
@@ -46,6 +46,16 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             3. Format exactly: [TAG] Reason.
             """
 
+        elif agent_type == "process":
+            security_rules = """
+            You are Net Immune's EDR Process and Network Analyzer.
+            Analyze the provided list of high-resource CPU/RAM processes and active network connections.
+            STRICT RULES:
+            1. If you see known malicious process names, unexpected heavy crypto-mining behavior, or highly suspicious remote IP/Port connections, reply EXACTLY with: [UNSAFE_PROCESS].
+            2. If the processes and network activity appear to be normal OS functions or standard applications (like browsers, system processes, or games), reply EXACTLY with: [SAFE].
+            3. Provide a short 1-sentence explanation of your verdict.
+            """
+
         else: # Default Clipboard Rules
             security_rules = """
             You are an elite cybersecurity agent.
@@ -55,17 +65,15 @@ def analyze_intent(captured_text, agent_type="clipboard"):
             3. Provide a 1-sentence explanation of why.
             """
 
-        
-
-       # 4. API CALLS (The API Handshake)
+      # 4. API CALLS (The API Handshake)
         chat_completion = client.chat.completions.create(
             messages=[
                 {"role": "system", "content": security_rules},
                 {"role": "user", "content": str(captured_text)}
             ],
-            # Change this back to your V1 model!
-            model="llama-3.3-70b-versatile",
-            temperature=0.4 
+            # Use the new workhorse model hosted directly on Groq
+            model="openai/gpt-oss-120b",
+            temperature=0.2 
         )
         # 5. The Response
         ai_verdict = chat_completion.choices[0].message.content
